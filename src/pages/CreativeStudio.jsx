@@ -385,27 +385,139 @@ function renderArtwork(canvas, config) {
   }
 }
 
-function CustomColorPicker({ color, index, changeColor }) {
-  const [isOpen, setIsOpen] = useState(false)
-  const [hex, setHex] = useState(color)
-  const colorInput = useRef(null)
+function hexToHsv(hex) {
+  const value = hex.replace('#', '')
+  const r = parseInt(value.slice(0, 2), 16) / 255
+  const g = parseInt(value.slice(2, 4), 16) / 255
+  const b = parseInt(value.slice(4, 6), 16) / 255
 
-  const suggestions = [
-    '#FF5C8A', '#FFBD4A', '#8B5CF6', '#21C9B7',
-    '#4C83FF', '#25243A', '#F7A6C8', '#FFFFFF',
-    '#FF8A5B', '#A3E635', '#06B6D4', '#D946EF',
-  ]
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const delta = max - min
+
+  let h = 0
+  const s = max === 0 ? 0 : delta / max
+  const v = max
+
+  if (delta !== 0) {
+    if (max === r) h = ((g - b) / delta) % 6
+    else if (max === g) h = (b - r) / delta + 2
+    else h = (r - g) / delta + 4
+
+    h *= 60
+    if (h < 0) h += 360
+  }
+
+  return { h, s: s * 100, v: v * 100 }
+}
+
+function hsvToHex(h, s, v) {
+  s /= 100
+  v /= 100
+
+  const c = v * s
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
+  const m = v - c
+
+  let r = 0
+  let g = 0
+  let b = 0
+
+  if (h < 60) [r, g, b] = [c, x, 0]
+  else if (h < 120) [r, g, b] = [x, c, 0]
+  else if (h < 180) [r, g, b] = [0, c, x]
+  else if (h < 240) [r, g, b] = [0, x, c]
+  else if (h < 300) [r, g, b] = [x, 0, c]
+  else [r, g, b] = [c, 0, x]
+
+  const toHex = (number) =>
+    Math.round((number + m) * 255)
+      .toString(16)
+      .padStart(2, '0')
+
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase()
+}
+
+function hexToRgb(hex) {
+  const value = hex.replace('#', '')
+
+  return {
+    r: parseInt(value.slice(0, 2), 16),
+    g: parseInt(value.slice(2, 4), 16),
+    b: parseInt(value.slice(4, 6), 16),
+  }
+}
+
+function CustomColorPicker({ color, index, changeColor }) {
+  const initialColor = hexToHsv(color)
+
+  const [isOpen, setIsOpen] = useState(false)
+  const [hue, setHue] = useState(initialColor.h)
+  const [saturation, setSaturation] = useState(initialColor.s)
+  const [brightness, setBrightness] = useState(initialColor.v)
+  const [hex, setHex] = useState(color.toUpperCase())
+
+  const spectrumRef = useRef(null)
+  const dragging = useRef(false)
 
   useEffect(() => {
-    setHex(color)
+    const hsv = hexToHsv(color)
+    setHue(hsv.h)
+    setSaturation(hsv.s)
+    setBrightness(hsv.v)
+    setHex(color.toUpperCase())
   }, [color])
 
-  const updateColor = (value) => {
+  const applyColor = (nextHue, nextSaturation, nextBrightness) => {
+    const nextColor = hsvToHex(nextHue, nextSaturation, nextBrightness)
+    changeColor(index, nextColor)
+    setHex(nextColor)
+  }
+
+  const updateSpectrum = (event) => {
+    if (!spectrumRef.current) return
+
+    const rect = spectrumRef.current.getBoundingClientRect()
+    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
+    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
+    const nextSaturation = x * 100
+    const nextBrightness = (1 - y) * 100
+
+    setSaturation(nextSaturation)
+    setBrightness(nextBrightness)
+    applyColor(hue, nextSaturation, nextBrightness)
+  }
+
+  const handlePointerDown = (event) => {
+    dragging.current = true
+    event.currentTarget.setPointerCapture(event.pointerId)
+    updateSpectrum(event)
+  }
+
+  const handlePointerMove = (event) => {
+    if (dragging.current) updateSpectrum(event)
+  }
+
+  const handleHexChange = (event) => {
+    const value = event.target.value.toUpperCase()
     setHex(value)
-    if (/^#[0-9A-Fa-f]{6}$/.test(value)) {
+
+    if (/^#[0-9A-F]{6}$/.test(value)) {
+      const hsv = hexToHsv(value)
+      setHue(hsv.h)
+      setSaturation(hsv.s)
+      setBrightness(hsv.v)
       changeColor(index, value)
     }
   }
+
+  const handleHexBlur = () => {
+    if (!/^#[0-9A-F]{6}$/.test(hex)) {
+      setHex(color.toUpperCase())
+    }
+  }
+
+  const rgb = hexToRgb(color)
 
   return (
     <div className="custom-picker">
@@ -414,21 +526,20 @@ function CustomColorPicker({ color, index, changeColor }) {
         className="custom-picker-trigger"
         onClick={() => setIsOpen(!isOpen)}
         aria-label={`Editar color ${index + 1}`}
+        aria-expanded={isOpen}
       >
         <span
           className="custom-picker-swatch"
           style={{ backgroundColor: color }}
         />
         <span className="custom-picker-value">{color.toUpperCase()}</span>
-        <span className="custom-picker-arrow">
-          {isOpen ? '⌃' : '⌄'}
-        </span>
+        <span className="custom-picker-arrow">{isOpen ? '⌃' : '⌄'}</span>
       </button>
 
       {isOpen && (
         <div className="custom-picker-panel">
           <div className="custom-picker-heading">
-            <span>Elegí un color</span>
+            <span>Color Studio</span>
             <button
               type="button"
               onClick={() => setIsOpen(false)}
@@ -438,60 +549,79 @@ function CustomColorPicker({ color, index, changeColor }) {
             </button>
           </div>
 
-          <div className="custom-picker-colors">
-            {suggestions.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                className={`custom-picker-option ${
-                  color.toUpperCase() === suggestion ? 'selected' : ''
-                }`}
-                style={{ backgroundColor: suggestion }}
-                onClick={() => {
-                  changeColor(index, suggestion)
-                  setHex(suggestion)
-                }}
-                aria-label={`Seleccionar ${suggestion}`}
-              />
-            ))}
-          </div>
-
-          <div className="custom-picker-hex">
-            <label>Código HEX</label>
-            <input
-              type="text"
-              value={hex}
-              maxLength={7}
-              onChange={(event) => updateColor(event.target.value)}
-              placeholder="#FF5C8A"
+          <div
+            ref={spectrumRef}
+            className="color-spectrum"
+            style={{ backgroundColor: `hsl(${hue}, 100%, 50%)` }}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={() => { dragging.current = false }}
+            onPointerCancel={() => { dragging.current = false }}
+            role="group"
+            aria-label="Espectro de saturación y luminosidad"
+          >
+            <span
+              className="color-spectrum-marker"
+              style={{
+                left: `${saturation}%`,
+                top: `${100 - brightness}%`,
+              }}
             />
           </div>
 
-          <button
-            type="button"
-            className="custom-picker-advanced"
-            onClick={() => colorInput.current?.click()}
-          >
-            <span>＋</span> Más colores
-          </button>
+          <div className="color-picker-control">
+            <label htmlFor={`hue-${index}`}>Tonalidad</label>
+            <div className="hue-control">
+              <input
+                id={`hue-${index}`}
+                type="range"
+                min="0"
+                max="360"
+                value={hue}
+                onChange={(event) => {
+                  const nextHue = Number(event.target.value)
+                  setHue(nextHue)
+                  applyColor(nextHue, saturation, brightness)
+                }}
+                style={{ '--hue': hue }}
+              />
+            </div>
+          </div>
 
-          <input
-            ref={colorInput}
-            className="custom-picker-native"
-            type="color"
-            value={color}
-            onChange={(event) => {
-              changeColor(index, event.target.value)
-              setHex(event.target.value)
-            }}
-            tabIndex={-1}
-            aria-label="Selector avanzado de color"
-          />
+          <div className="color-picker-values">
+            <div className="color-picker-hex">
+              <label htmlFor={`hex-${index}`}>HEX</label>
+              <input
+                id={`hex-${index}`}
+                type="text"
+                value={hex}
+                maxLength={7}
+                onChange={handleHexChange}
+                onBlur={handleHexBlur}
+                spellCheck="false"
+                aria-label="Código hexadecimal"
+              />
+            </div>
+
+            <div className="color-picker-rgb">
+              <label>RGB</label>
+              <span>{rgb.r}, {rgb.g}, {rgb.b}</span>
+            </div>
+          </div>
+
+          <div className="color-picker-preview">
+            <span>Color seleccionado</span>
+            <div
+              className="color-picker-preview-swatch"
+              style={{ backgroundColor: color }}
+            />
+          </div>
         </div>
       )}
     </div>
   )
 }
+
 
 function CreativeStudio() {
   const { language } = useLanguage()
