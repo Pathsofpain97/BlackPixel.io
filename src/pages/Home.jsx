@@ -97,12 +97,12 @@ function Home() {
 
             <div className="hero-sticker sticker-top">
               <span>✦</span>
-              Creativity starts here
+              {copy.stickerTop}
             </div>
 
             <div className="hero-sticker sticker-bottom">
               <span className="sticker-dot" />
-              Create something different
+              {copy.stickerBottom}
             </div>
           </div>
         </section>
